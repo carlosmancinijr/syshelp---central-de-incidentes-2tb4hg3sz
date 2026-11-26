@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T17:55:28.592Z",
+  "generatedAt": "2026-11-26T18:00:58.309Z",
   "collections": [
     {
       "name": "users",
@@ -255,8 +255,8 @@
       "name": "chamados",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico' || solicitante_id.usuario_id = @request.auth.id)",
-        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico' || solicitante_id.usuario_id = @request.auth.id)",
+        "list": "@request.auth.id != '' && ((@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')) || solicitante_id.usuario_id = @request.auth.id)",
+        "view": "@request.auth.id != '' && ((@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')) || solicitante_id.usuario_id = @request.auth.id)",
         "create": "(@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')) || solicitante_id.usuario_id = @request.auth.id",
         "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"

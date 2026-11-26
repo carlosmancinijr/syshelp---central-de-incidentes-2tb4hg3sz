@@ -6,7 +6,7 @@ import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/lib/auth'
 import Layout from '@/components/Layout'
-import Protegida, { SomenteAdmin, SomenteEquipe } from '@/components/Protegida'
+import Protegida, { SomenteAdmin, SomenteEquipe, SomenteDonoOuEquipe } from '@/components/Protegida'
 import Login from '@/pages/Login'
 import Painel from '@/pages/Painel'
 import Chamados from '@/pages/Chamados'
@@ -58,9 +58,9 @@ const App = () => (
             <Route
               path="/chamados/:id"
               element={
-                <SomenteEquipe>
+                <SomenteDonoOuEquipe>
                   <ChamadoDetalhe />
-                </SomenteEquipe>
+                </SomenteDonoOuEquipe>
               }
             />
             <Route path="/novo" element={<NovoChamado />} />

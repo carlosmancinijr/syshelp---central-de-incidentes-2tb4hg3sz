@@ -1,5 +1,7 @@
-import { Navigate, useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { Link } from 'react-router-dom'
+import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -65,4 +67,43 @@ export function SomenteAdmin({ children }: { children: React.ReactNode }) {
 /** Guarda para as telas de equipe (técnico e admin). */
 export function SomenteEquipe({ children }: { children: React.ReactNode }) {
   return <Somente papelMinimo="tecnico">{children}</Somente>
+}
+
+/**
+ * Guarda do DETALHE do chamado: a equipe vê qualquer chamado; o usuário
+ * comum vê apenas o DELE (solicitante vinculado à conta dele). A
+ * autorização real fica na regra de view da coleção chamados —
+ * "equipe OU solicitante_id.usuario_id = eu" — então aqui basta tentar
+ * a leitura: passou, é dono (ou equipe); falhou, mostra AcessoNegado.
+ */
+export function SomenteDonoOuEquipe({ children }: { children: React.ReactNode }) {
+  const { usuario, podeAtender } = useAuth()
+  const { id } = useParams()
+  const [dono, setDono] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (podeAtender) {
+      setDono(true)
+      return
+    }
+    let vivo = true
+    setDono(null)
+    pb.collection('chamados')
+      .getOne(String(id || ''))
+      .then(() => {
+        if (vivo) setDono(true)
+      })
+      .catch(() => {
+        if (vivo) setDono(false)
+      })
+    return () => {
+      vivo = false
+    }
+  }, [id, podeAtender])
+
+  if (!usuario) return <Navigate to="/login" replace />
+  if (podeAtender) return <>{children}</>
+  if (dono === null) return <div className="p-6 text-sm text-slate-500">Carregando...</div>
+  if (!dono) return <AcessoNegado />
+  return <>{children}</>
 }
