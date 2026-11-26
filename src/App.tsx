@@ -1,11 +1,12 @@
-/* Rotas do SysHelp. Páginas públicas: /login. O resto exige sessão. */
+/* Rotas do SysHelp. Públicas: /login. O resto exige sessão; telas de gestão,
+   só admin; telas de atendimento (Servidores, etc.), técnico e admin. */
 import { BrowserRouter, Routes, Route, Outlet } from 'react-router-dom'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/lib/auth'
 import Layout from '@/components/Layout'
-import Protegida, { SomenteAdmin } from '@/components/Protegida'
+import Protegida, { SomenteAdmin, SomenteEquipe } from '@/components/Protegida'
 import Login from '@/pages/Login'
 import Painel from '@/pages/Painel'
 import Chamados from '@/pages/Chamados'
@@ -46,10 +47,31 @@ const App = () => (
             <Route path="/" element={<Painel />} />
             <Route path="/chamados" element={<Chamados />} />
             <Route path="/historico" element={<Historico />} />
-            <Route path="/backlog" element={<Backlog />} />
-            <Route path="/chamados/:id" element={<ChamadoDetalhe />} />
+            <Route
+              path="/backlog"
+              element={
+                <SomenteEquipe>
+                  <Backlog />
+                </SomenteEquipe>
+              }
+            />
+            <Route
+              path="/chamados/:id"
+              element={
+                <SomenteEquipe>
+                  <ChamadoDetalhe />
+                </SomenteEquipe>
+              }
+            />
             <Route path="/novo" element={<NovoChamado />} />
-            <Route path="/cadastro" element={<Cadastro />} />
+            <Route
+              path="/cadastro"
+              element={
+                <SomenteEquipe>
+                  <Cadastro />
+                </SomenteEquipe>
+              }
+            />
             <Route
               path="/contas"
               element={

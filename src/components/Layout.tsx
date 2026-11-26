@@ -15,20 +15,27 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
+// Níveis de menu por papel: "usuario" vê o essencial (sem gestão nem
+// atendimento); "tecnico" soma as telas de atendimento; "admin", a gestão.
 const itens = [
-  { to: '/', label: 'Painel', icone: LayoutDashboard, soAdmin: false },
-  { to: '/chamados', label: 'Chamados', icone: Ticket, soAdmin: false },
-  { to: '/backlog', label: 'Backlog', icone: AlarmClockOff, soAdmin: false },
-  { to: '/historico', label: 'Histórico', icone: History, soAdmin: false },
-  { to: '/novo', label: 'Abrir chamado', icone: PlusCircle, soAdmin: false },
-  { to: '/cadastro', label: 'Servidores', icone: Users, soAdmin: false },
-  { to: '/contas', label: 'Contas e perfis', icone: ShieldCheck, soAdmin: true },
-  { to: '/categorias', label: 'Categorias', icone: Tags, soAdmin: true },
-  { to: '/sla', label: 'SLA', icone: Timer, soAdmin: true },
-]
+  { to: '/', label: 'Painel', icone: LayoutDashboard, nivel: 'usuario' },
+  { to: '/chamados', label: 'Chamados', icone: Ticket, nivel: 'usuario' },
+  { to: '/backlog', label: 'Backlog', icone: AlarmClockOff, nivel: 'tecnico' },
+  { to: '/historico', label: 'Histórico', icone: History, nivel: 'tecnico' },
+  { to: '/novo', label: 'Abrir chamado', icone: PlusCircle, nivel: 'usuario' },
+  { to: '/cadastro', label: 'Servidores', icone: Users, nivel: 'tecnico' },
+  { to: '/contas', label: 'Contas e perfis', icone: ShieldCheck, nivel: 'admin' },
+  { to: '/categorias', label: 'Categorias', icone: Tags, nivel: 'admin' },
+  { to: '/sla', label: 'SLA', icone: Timer, nivel: 'admin' },
+] as const
+
+const NIVEL_ORDEM: Record<string, number> = { usuario: 0, tecnico: 1, admin: 2 }
 
 export default function Layout({ children }: { children?: React.ReactNode }) {
-  const { usuario, sair, ehAdmin } = useAuth()
+  const { usuario, sair, podeAtender, ehAdmin } = useAuth()
+  // nível de acesso efetivo deste usuário: comum vê o básico; técnico soma
+  // atendimento; admin soma gestão.
+  const nivel = ehAdmin ? 'admin' : podeAtender ? 'tecnico' : 'usuario'
   const local = useLocation()
   const navegar = useNavigate()
 
@@ -50,7 +57,7 @@ export default function Layout({ children }: { children?: React.ReactNode }) {
 
           <nav className="ml-4 hidden items-center gap-1 md:flex">
             {itens
-              .filter((i) => !i.soAdmin || ehAdmin)
+              .filter((i) => NIVEL_ORDEM[i.nivel] <= NIVEL_ORDEM[nivel])
               .map((i) => {
                 const Icone = i.icone
                 const ativo = local.pathname === i.to
@@ -94,7 +101,7 @@ export default function Layout({ children }: { children?: React.ReactNode }) {
 
         <nav className="flex gap-1 overflow-x-auto border-t px-2 py-1.5 md:hidden">
           {itens
-            .filter((i) => !i.soAdmin || ehAdmin)
+            .filter((i) => NIVEL_ORDEM[i.nivel] <= NIVEL_ORDEM[nivel])
             .map((i) => (
               <Link
                 key={i.to}

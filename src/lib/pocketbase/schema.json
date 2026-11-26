@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-11-15T12:28:27.089Z",
+  "generatedAt": "2026-11-26T17:55:28.592Z",
   "collections": [
     {
       "name": "users",
       "type": "auth",
       "apiRules": {
-        "list": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "view": "@request.auth.id != ''",
         "create": "",
-        "update": "@request.auth.id != '' && (id = @request.auth.id || @request.auth.perfil = 'admin')",
+        "update": "@request.auth.id != '' && ((id = @request.auth.id && @request.body.perfil:changed = false && @request.body.matricula:changed = false && @request.body.email:changed = false) || @request.auth.perfil = 'admin')",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
       },
       "fields": [
@@ -62,8 +62,8 @@
       "name": "setores",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
         "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
@@ -149,8 +149,8 @@
       "name": "servidores",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "(@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')) || (usuario_id = @request.auth.id || matricula = @request.auth.matricula)",
+        "view": "(@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')) || (usuario_id = @request.auth.id || matricula = @request.auth.matricula)",
         "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
@@ -257,7 +257,7 @@
       "apiRules": {
         "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico' || solicitante_id.usuario_id = @request.auth.id)",
         "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico' || solicitante_id.usuario_id = @request.auth.id)",
-        "create": "@request.auth.id != ''",
+        "create": "(@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')) || solicitante_id.usuario_id = @request.auth.id",
         "update": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
       },
@@ -526,8 +526,8 @@
       "name": "sla_calendario",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
         "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"
@@ -572,8 +572,8 @@
       "name": "sla_regras",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
+        "list": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
+        "view": "@request.auth.id != '' && (@request.auth.perfil = 'admin' || @request.auth.perfil = 'tecnico')",
         "create": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "update": "@request.auth.id != '' && @request.auth.perfil = 'admin'",
         "delete": "@request.auth.id != '' && @request.auth.perfil = 'admin'"

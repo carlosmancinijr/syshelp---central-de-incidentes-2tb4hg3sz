@@ -159,7 +159,7 @@ export default function Painel() {
       </div>
 
       <div className="flex justify-end gap-2">
-        {temBacklog && (
+        {temBacklog && podeAtender && (
           <Button asChild variant="outline" className="border-red-200 text-red-700 hover:bg-red-50">
             <Link to="/backlog">
               <AlarmClockOff className="mr-1.5 h-4 w-4" />
