@@ -19,7 +19,6 @@ import Contas from '@/pages/Contas'
 import Categorias from '@/pages/Categorias'
 import Sla from '@/pages/Sla'
 import Importar from '@/pages/Importar'
-import Conversor from '@/pages/Conversor'
 import NotFound from '@/pages/NotFound'
 
 function ComLayout() {
@@ -103,14 +102,6 @@ const App = () => (
               element={
                 <SomenteAdmin>
                   <Importar />
-                </SomenteAdmin>
-              }
-            />
-            <Route
-              path="/conversor"
-              element={
-                <SomenteAdmin>
-                  <Conversor />
                 </SomenteAdmin>
               }
             />

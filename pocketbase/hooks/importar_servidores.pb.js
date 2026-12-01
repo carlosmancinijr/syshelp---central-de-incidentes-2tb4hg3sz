@@ -1,19 +1,15 @@
 // POST /backend/v1/importar-servidores — importa/atualiza o cadastro de
-// SERVIDORES a partir de um arquivo exportado do dbcadastro
+// SERVIDORES a partir de arquivo(s) exportado(s) do dbcadastro
 // (\\smspses10\sys_help\dbcadastro), que a nuvem não alcança.
 //
 // Roda como hook no servidor, sob sessão de ADMIN ($apis.requireAuth +
 // checagem do perfil), usando a API interna do PocketBase (app.*) — SEM as
 // regras de API da 0015, que continuam valendo para o REST normal. O frontend
-// envia o arquivo como texto; o parse e o UPSERT rodam aqui, no servidor, num
-// único request (nada de loop no navegador). O corpo é JSON:
-//   { csv: "<conteúdo do arquivo CSV>" }   — fluxo antigo, intacto;
-//   { html: "<conteúdo do arquivo .html>" }— exportação "salvar resultados
-//     como" em HTML: extrai as tabelas, mapeia os cabeçalhos das colunas para
-//     as linhas e converte para o CSV normalizado antes de importar.
-//
-// POST /backend/v1/converter-html — recebe { html } e devolve { csv, colunas,
-// linhas } SEM importar nada: o admin confere o mapeamento antes de gravar.
+// envia o(s) arquivo(s) como texto; o parse e o UPSERT rodam aqui, no
+// servidor, num único request (nada de loop no navegador). O corpo é JSON:
+//   { html: "<conteúdo de um .html>" }        — 1 página (compatibilidade);
+//   { html: ["<página 1>", ..., "<página N>"] }— IMPORTAÇÃO EM LOTE: até 10
+//     páginas de uma vez, processadas na ordem recebida.
 //
 // Comportamento da importação (UPSERT, idempotente):
 //   - cada linha é localizada pela MATRÍCULA normalizada (trim + lowercase +
@@ -23,159 +19,26 @@
 //     setor se for novo) e PRESERVA usuario_id (vínculo de conta) e qualquer
 //     campo que o arquivo não traga. Nunca apaga registros ausentes;
 //   - não existe: cria (usuario_id vazio — vínculo segue na gestão de contas);
-//   - matrícula repetida no MESMO arquivo: vale a ÚLTIMA linha (mesma regra
-//     da 0014, que mantém o registro mais recente).
+//   - matrícula repetida — no MESMO arquivo ou em páginas diferentes do lote:
+//     vale a ÚLTIMA linha (páginas processadas na ordem; mesma regra da 0014,
+//     que mantém o registro mais recente).
 //
 // Tudo o que um callback usa (chave, parse, aliases...) é declarado DENTRO
 // dele: a JSVM do PocketBase roda callbacks em pool separado e não enxerga
 // declarações de topo de arquivo.
 //
-// Formato do arquivo: CSV com cabeçalho na 1ª linha, separador ; ou , (o que
-// o cabeçalho indicar), campos opcionais entre aspas — OU HTML com a(s)
-// tabela(s) exportada(s) do banco (HTML gerado por máquina de exportação, não
-// HTML arbitrário da web). Colunas aceitas (caixa/acentos livres): matricula,
-// nome, login_rede (ou "login rede"/login), cargo, funcao, unidade, andar,
-// sala, ramal, ativo (s/n/sim/nao/true/false/1/0), setor. Colunas extras são
-// ignoradas; colunas ausentes preservam o valor atual do servidor. XLSX não
-// é aceito: salvar como CSV/HTML antes.
+// Formato de cada página: HTML com a(s) tabela(s) exportada(s) do banco (HTML
+// gerado por máquina de exportação, não HTML arbitrário da web) — extrai as
+// tabelas, mapeia os cabeçalhos das colunas para as linhas e converte para o
+// CSV normalizado antes de importar. Um texto sem <table> cai no parse de CSV
+// (caminho antigo, mantido para compatibilidade). Colunas aceitas (caixa/
+// acentos livres): matricula, nome, login_rede (ou "login rede"/login), cargo,
+// funcao, unidade, andar, sala, ramal, ativo (s/n/sim/nao/true/false/1/0),
+// setor. Colunas extras são ignoradas; colunas ausentes preservam o valor
+// atual do servidor. XLSX não é aceito: salvar como HTML antes.
 //
-// Resumo da importação: { linhas_lidas, criados, atualizados, ignorados,
-// setores_criados, erros: [{ motivo, exemplo }] }.
-// Resposta do conversor: { csv, colunas: [], linhas }.
-
-routerAdd(
-  'POST',
-  '/backend/v1/converter-html',
-  (e) => {
-    const auth = e.auth
-    if (!auth || auth.getString('perfil') !== 'admin') {
-      throw new ForbiddenError('Apenas administradores podem converter arquivos.')
-    }
-
-    // tolerante: caixa, espaços e acentos fora — mesma normalização da 0014
-    const chave = (v) =>
-      String(v || '')
-        .trim()
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-
-    // decodifica entidades HTML comuns + limpa tags internas e espaços
-    const limparCelula = (bruto) => {
-      let t = String(bruto || '')
-      t = t.replace(/<[^>]*>/g, ' ') // tags internas (ex.: <br>, <font>)
-      t = t
-        .replace(/&nbsp;/gi, ' ')
-        .replace(/&lt;/gi, '<')
-        .replace(/&gt;/gi, '>')
-        .replace(/&quot;/gi, '"')
-        .replace(/&#39;|&apos;/gi, "'")
-        .replace(/&amp;/gi, '&')
-      t = t.replace(/&#(\d+);/g, (_, n) => {
-        const code = parseInt(n, 10)
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
-      })
-      return t.replace(/\s+/g, ' ').trim()
-    }
-
-    // Extrai tabelas: emparelha blocos <table ...> ... </table> na ordem
-    // (aninhamento é raro em exportação de banco; se houver, as células das
-    // internas somam na contagem e a maior tabela ainda vence).
-    const extrairTabelas = (html) => {
-      const tabelas = []
-      const re = /<\s*table[^>]*>([\s\S]*?)<\s*\/\s*table\s*>/gi
-      let m
-      while ((m = re.exec(html)) !== null) {
-        const corpo = m[1]
-        const linhas = []
-        const reTr = /<\s*tr[^>]*>([\s\S]*?)<\s*\/\s*tr\s*>/gi
-        let tr
-        while ((tr = reTr.exec(corpo)) !== null) {
-          const celulas = []
-          const reTd = /<\s*(td|th)[^>]*>([\s\S]*?)<\s*\/\s*\1\s*>/gi
-          let td
-          while ((td = reTd.exec(tr[1])) !== null) {
-            celulas.push(limparCelula(td[2]))
-          }
-          if (celulas.length) linhas.push(celulas)
-        }
-        if (linhas.length) tabelas.push(linhas)
-      }
-      return tabelas
-    }
-
-    // Campos com ; " ou quebra de linha vão entre aspas duplas (aspas dobradas)
-    const escaparCsv = (v) => {
-      const s = String(v == null ? '' : v)
-      if (s.includes(';') || s.includes('"') || s.includes('\n')) {
-        return '"' + s.replace(/"/g, '""') + '"'
-      }
-      return s
-    }
-
-    // HTML → { cabecalho (normalizado), linhas, csv }. A MAIOR tabela é a de
-    // dados; a 1ª linha dela é o cabeçalho, as demais são os dados.
-    const linhasDeHtml = (html) => {
-      const limpo = String(html || '').replace(/^\uFEFF/, '')
-      const tabelas = extrairTabelas(limpo)
-      if (!tabelas.length) return { cabecalho: [], linhas: [], csv: '' }
-
-      let melhor = null
-      for (const linhas of tabelas) {
-        if (!melhor || linhas.length > melhor.linhas.length) melhor = { linhas }
-      }
-
-      const cabecalho = (melhor.linhas[0] || []).map((c) => c.trim())
-      const linhas = melhor.linhas.slice(1)
-      const csv = [cabecalho]
-        .concat(linhas)
-        .map((l) => l.map(escaparCsv).join(';'))
-        .join('\n')
-      return { cabecalho: cabecalho.map(chave), linhas, csv }
-    }
-
-    const body = e.requestInfo().body || {}
-    const html = typeof body.html === 'string' ? body.html : ''
-    if (!html.trim()) {
-      throw new BadRequestError(
-        'Nenhum conteúdo recebido. Anexe o arquivo .html na tela de conversão e tente de novo.',
-      )
-    }
-    // defesa contra XLSX renomeado: planilha zipada começa com os bytes "PK"
-    if (html.slice(0, 2) === 'PK') {
-      throw new BadRequestError(
-        'Este arquivo parece ser uma planilha XLSX: salve-o como HTML ou CSV e tente de novo.',
-      )
-    }
-
-    const r = linhasDeHtml(html)
-    if (!r.cabecalho.length) {
-      throw new BadRequestError(
-        'Nenhuma tabela encontrada no HTML. Confirme que o arquivo é a exportação do ' +
-          'dbcadastro (resultado em tabela HTML) e tente de novo.',
-      )
-    }
-    if (r.cabecalho.every((c) => !c.trim())) {
-      throw new BadRequestError('A tabela do HTML não tem cabeçalho legível.')
-    }
-
-    console.log(
-      '[converter-html] colunas=' +
-        r.cabecalho.length +
-        ' linhas=' +
-        r.linhas.length +
-        ' cabecalho=' +
-        r.cabecalho.join(','),
-    )
-
-    return e.json(200, {
-      csv: r.csv,
-      colunas: r.cabecalho,
-      linhas: r.linhas.length,
-    })
-  },
-  $apis.requireAuth(),
-)
+// Resumo da importação (somado sobre TODAS as páginas): { linhas_lidas,
+// criados, atualizados, ignorados, setores_criados, erros: [{motivo, exemplo}] }.
 
 routerAdd(
   'POST',
@@ -227,7 +90,9 @@ routerAdd(
       return t.replace(/\s+/g, ' ').trim()
     }
 
-    // Extrai tabelas (ver comentário da rota de conversão)
+    // Extrai tabelas: emparelha blocos <table ...> ... </table> na ordem
+    // (aninhamento é raro em exportação de banco; se houver, as células das
+    // internas somam na contagem e a maior tabela ainda vence).
     const extrairTabelas = (html) => {
       const tabelas = []
       const re = /<\s*table[^>]*>([\s\S]*?)<\s*\/\s*table\s*>/gi
@@ -341,35 +206,44 @@ routerAdd(
       // defesa contra XLSX renomeado: planilha zipada começa com os bytes "PK"
       if (String(texto || '').slice(0, 2) === 'PK') {
         throw new BadRequestError(
-          'Este arquivo parece ser uma planilha XLSX: salve-o como CSV (no Excel: Arquivo > Salvar como > CSV) e importe o CSV.',
+          'Este arquivo parece ser uma planilha XLSX: salve-o como HTML e tente de novo.',
         )
       }
       if (/<\s*table[\s>]/i.test(String(texto || ''))) return linhasDeHtml(texto)
       return linhasDeCsv(texto)
     }
 
-    // corpo JSON { csv } OU { html }
+    // corpo JSON { html } — string única OU array de páginas (lote, máx. 10)
+    const MAX_PAGINAS = 10
     const body = e.requestInfo().body || {}
-    const csv = typeof body.csv === 'string' ? body.csv : ''
-    const html = typeof body.html === 'string' ? body.html : ''
-    if (!csv.trim() && !html.trim()) {
+    let paginas = []
+    if (typeof body.html === 'string') {
+      paginas = [body.html]
+    } else if (Array.isArray(body.html)) {
+      for (const h of body.html) {
+        if (typeof h === 'string' && h.trim() !== '') paginas.push(h)
+      }
+    }
+    if (!paginas.length) {
       throw new BadRequestError(
-        'Nenhum conteúdo recebido. Anexe o arquivo na tela de importação e tente de novo.',
+        'Nenhum conteúdo recebido. Anexe o(s) arquivo(s) .html na tela de importação e tente de novo.',
+      )
+    }
+    if (paginas.length > MAX_PAGINAS) {
+      throw new BadRequestError(
+        'Máximo de ' +
+          MAX_PAGINAS +
+          ' páginas por importação (recebidas ' +
+          paginas.length +
+          '). Divida em importações menores.',
       )
     }
 
-    const r = linhasDeTexto(csv || html)
-    const brutas = [r.cabecalho].concat(r.linhas).filter((l) => l.length > 0)
-    if (brutas.length < 2) {
-      throw new BadRequestError(
-        'Arquivo sem dados: precisa do cabeçalho na 1ª linha e ao menos uma linha de servidor.',
-      )
-    }
-    const MAX_LINHAS = 20000
-    if (brutas.length > MAX_LINHAS) {
-      throw new BadRequestError(
-        'Arquivo muito grande (mais de ' + MAX_LINHAS + ' linhas). Divida a importação.',
-      )
+    const erros = []
+    const anotarErro = (motivo) => {
+      if (erros.length < 5 && !erros.some((x) => x.motivo === motivo)) {
+        erros.push({ motivo, exemplo: motivo })
+      }
     }
 
     // cabeçalho aceito (caixa/acentos livres) → campo do cadastro
@@ -392,44 +266,64 @@ routerAdd(
     }
     const CAMPOS_TEXTO = ['login_rede', 'cargo', 'funcao', 'unidade', 'andar', 'sala', 'ramal']
 
-    // cabeçalho → índice de coluna
-    const cabecalho = brutas[0]
-    const colunas = {}
-    for (let i = 0; i < cabecalho.length; i++) {
-      const campo = ALIASES[chave(cabecalho[i])]
-      if (campo && colunas[campo] === undefined) colunas[campo] = i
-    }
-    if (colunas.matricula === undefined) {
-      throw new BadRequestError(
-        'Arquivo sem a coluna obrigatória "matricula". Cabeçalho lido: ' + brutas[0].join(' | '),
-      )
-    }
-    if (colunas.nome === undefined) {
-      throw new BadRequestError('Arquivo sem a coluna obrigatória "nome".')
-    }
+    const MAX_LINHAS = 20000
 
-    // linhas → objetos {campo: valor}; a ÚLTIMA ocorrência de cada matrícula vence
+    // páginas → linhas → objetos {campo: valor}; a ÚLTIMA ocorrência de cada
+    // matrícula vence (dentro da página E entre páginas do lote, na ordem)
     const porMatricula = {}
     let semMatricula = 0
-    for (let i = 1; i < brutas.length; i++) {
-      const celulas = brutas[i]
-      const row = {}
-      for (const campo of Object.keys(colunas)) {
-        const idx = colunas[campo]
-        row[campo] = idx < celulas.length ? celulas[idx] : ''
+    let linhasLidas = 0
+    for (let p = 0; p < paginas.length; p++) {
+      const r = linhasDeTexto(paginas[p])
+      const brutas = [r.cabecalho].concat(r.linhas).filter((l) => l.length > 0)
+      if (brutas.length < 2) {
+        throw new BadRequestError(
+          'Página ' +
+            (p + 1) +
+            ' sem dados: precisa do cabeçalho na 1ª linha e ao menos uma linha de servidor.',
+        )
       }
-      const m = textoDe(row, 'matricula')
-      if (!m) {
-        semMatricula++
-        continue
+      linhasLidas += brutas.length - 1
+      if (linhasLidas > MAX_LINHAS) {
+        throw new BadRequestError(
+          'Conjunto muito grande (mais de ' + MAX_LINHAS + ' linhas). Divida a importação.',
+        )
       }
-      porMatricula[chave(m)] = { ...row, matricula: m.trim() }
-    }
 
-    const erros = []
-    const anotarErro = (motivo) => {
-      if (erros.length < 5 && !erros.some((x) => x.motivo === motivo)) {
-        erros.push({ motivo, exemplo: motivo })
+      // cabeçalho desta página → índice de coluna
+      const cabecalho = brutas[0]
+      const colunas = {}
+      for (let i = 0; i < cabecalho.length; i++) {
+        const campo = ALIASES[chave(cabecalho[i])]
+        if (campo && colunas[campo] === undefined) colunas[campo] = i
+      }
+      if (colunas.matricula === undefined) {
+        throw new BadRequestError(
+          'Página ' +
+            (p + 1) +
+            ' sem a coluna obrigatória "matricula". Cabeçalho lido: ' +
+            brutas[0].join(' | '),
+        )
+      }
+      if (colunas.nome === undefined) {
+        throw new BadRequestError('Página ' + (p + 1) + ' sem a coluna obrigatória "nome".')
+      }
+
+      for (let i = 1; i < brutas.length; i++) {
+        const celulas = brutas[i]
+        const row = {}
+        for (const campo of Object.keys(colunas)) {
+          const idx = colunas[campo]
+          row[campo] = idx < celulas.length ? celulas[idx] : ''
+        }
+        const m = textoDe(row, 'matricula')
+        if (!m) {
+          semMatricula++
+          continue
+        }
+        // guarda também o mapeamento de colunas DA PÁGINA que trouxe a linha:
+        // é ele que decide, no UPSERT, quais campos o arquivo trouxe
+        porMatricula[chave(m)] = { row: { ...row, matricula: m.trim() }, colunas }
       }
     }
 
@@ -481,7 +375,8 @@ routerAdd(
     let ignorados = 0
 
     for (const m of Object.keys(porMatricula)) {
-      const row = porMatricula[m]
+      const row = porMatricula[m].row
+      const colunas = porMatricula[m].colunas
       const nome = textoDe(row, 'nome')
       if (!nome) {
         ignorados++
@@ -579,7 +474,11 @@ routerAdd(
     }
 
     console.log(
-      '[importar-servidores] lidas=' +
+      '[importar-servidores] paginas=' +
+        paginas.length +
+        ' lidas=' +
+        linhasLidas +
+        ' unicas=' +
         Object.keys(porMatricula).length +
         ' criados=' +
         criados +
@@ -592,7 +491,7 @@ routerAdd(
     )
 
     return e.json(200, {
-      linhas_lidas: Object.keys(porMatricula).length,
+      linhas_lidas: linhasLidas,
       criados,
       atualizados,
       ignorados,

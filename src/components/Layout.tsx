@@ -13,7 +13,6 @@ import {
   Timer,
   AlarmClockOff,
   FileUp,
-  FileCode2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +29,6 @@ const itens = [
   { to: '/categorias', label: 'Categorias', icone: Tags, nivel: 'admin' },
   { to: '/sla', label: 'SLA', icone: Timer, nivel: 'admin' },
   { to: '/importar', label: 'Importar', icone: FileUp, nivel: 'admin' },
-  { to: '/conversor', label: 'Conversor HTML→CSV', icone: FileCode2, nivel: 'admin' },
 ] as const
 
 const NIVEL_ORDEM: Record<string, number> = { usuario: 0, tecnico: 1, admin: 2 }

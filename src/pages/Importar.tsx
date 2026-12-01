@@ -16,13 +16,17 @@ export default function Importar() {
   const [etapa, setEtapa] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
-  const onArquivo = async (html: string, nome: string) => {
+  const onArquivos = async (arquivos: { conteudo: string; nome: string }[]) => {
     setResumo(null)
     setOcupado(true)
     setProgresso(30)
-    setEtapa('Convertendo o HTML e importando o cadastro do dbcadastro…')
+    setEtapa(
+      arquivos.length === 1
+        ? 'Convertendo o HTML e importando o cadastro do dbcadastro…'
+        : `Convertendo ${arquivos.length} páginas e importando o cadastro do dbcadastro…`,
+    )
     try {
-      const r = await importarTextoNoServidor(html)
+      const r = await importarTextoNoServidor(arquivos.map((a) => a.conteudo))
       setProgresso(100)
       setEtapa('Concluído.')
       setResumo(r)
@@ -34,7 +38,7 @@ export default function Importar() {
       setProgresso(0)
       setEtapa('')
       toast({
-        title: `Erro ao importar ${nome}`,
+        title: `Erro ao importar (lote de ${arquivos.length} página(s))`,
         description: getErrorMessage(err),
         variant: 'destructive',
         duration: 10000,
@@ -49,16 +53,17 @@ export default function Importar() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Importar cadastro</h1>
         <p className="text-sm text-muted-foreground">
-          Anexe o arquivo exportado do dbcadastro em .html. O sistema converte, atualiza o cadastro
-          sozinho e preserva vínculos de conta e senhas — nunca apaga registros.
+          Anexe a exportação do dbcadastro em .html — de 1 até 10 páginas de uma vez. O sistema
+          converte, atualiza o cadastro sozinho e preserva vínculos de conta e senhas — nunca apaga
+          registros.
         </p>
       </div>
 
       <AnexoArquivo
-        titulo="Update automático do cadastro (arquivo .html do dbcadastro)"
-        descricao="Um clique: converte o HTML e importa, mostrando o resumo (atualizados, novos, ignorados, setores criados, erros)."
+        titulo="Update automático do cadastro (arquivos .html do dbcadastro)"
+        descricao="Um clique: converte as páginas e importa, mostrando o resumo somado (atualizados, novos, ignorados, setores criados, erros)."
         textoBotao="Anexar .html e importar"
-        onArquivo={onArquivo}
+        onArquivos={onArquivos}
         progresso={progresso}
         etapa={etapa}
         ocupado={ocupado}

@@ -3,14 +3,6 @@ import pb from '@/lib/pocketbase/client'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Progress } from '@/components/ui/progress'
 import { useToast } from '@/components/ui/use-toast'
@@ -25,40 +17,27 @@ export interface ResumoImportacao {
   erros: { motivo: string; exemplo: string }[]
 }
 
-export interface CsvConvertido {
-  csv: string
-  colunas: string[]
-  linhas: number
-}
-
 // Lê o arquivo como texto (UTF-8; BOM entra junto, o servidor tira).
 export async function lerArquivoTexto(arquivo: File): Promise<string> {
   return arquivo.text()
 }
 
-// Envia HTML para o servidor converter em CSV (sem importar).
-export async function converterHtmlNoServidor(html: string): Promise<CsvConvertido> {
-  return pb.send('/backend/v1/converter-html', {
-    method: 'POST',
-    body: { html },
-  }) as Promise<CsvConvertido>
-}
-
-// Envia o HTML para o servidor importar (update automático).
-export async function importarTextoNoServidor(html: string) {
+// Envia a(s) página(s) HTML para o servidor importar (update automático).
+export async function importarTextoNoServidor(paginas: string[]) {
   return pb.send('/backend/v1/importar-servidores', {
     method: 'POST',
-    body: { html },
+    body: { html: paginas },
   }) as Promise<ResumoImportacao>
 }
 
 export const FORMATOS_ACEITOS = '.html,.htm'
+export const MAX_ARQUIVOS = 10
 
 interface Props {
   titulo: string
   descricao: string
   textoBotao: string
-  onArquivo: (conteudo: string, nome: string) => Promise<void>
+  onArquivos: (arquivos: { conteudo: string; nome: string }[]) => Promise<void>
   progresso: number
   etapa: string
   ocupado: boolean
@@ -68,7 +47,7 @@ export function AnexoArquivo({
   titulo,
   descricao,
   textoBotao,
-  onArquivo,
+  onArquivos,
   progresso,
   etapa,
   ocupado,
@@ -77,27 +56,44 @@ export function AnexoArquivo({
   const [arrastando, setArrastando] = useState(false)
   const { toast } = useToast()
 
-  const processar = async (arquivo: File) => {
-    if (ocupado) return
-    const nome = arquivo.name.toLowerCase()
-    const ehHtml = nome.endsWith('.html') || nome.endsWith('.htm')
-    if (!ehHtml) {
+  const processar = async (arquivos: File[]) => {
+    if (ocupado || arquivos.length === 0) return
+    const invalidos = arquivos.filter(
+      (f) => !(f.name.toLowerCase().endsWith('.html') || f.name.toLowerCase().endsWith('.htm')),
+    )
+    if (invalidos.length > 0) {
       toast({
         title: 'Formato não suportado',
-        description: 'Anexe o arquivo .html exportado do dbcadastro.',
+        description:
+          invalidos.length === 1
+            ? `"${invalidos[0].name}" não é um .html. Anexe a exportação do dbcadastro.`
+            : `${invalidos.length} arquivo(s) não são .html. Anexe a exportação do dbcadastro.`,
         variant: 'destructive',
         duration: 8000,
       })
       return
     }
+    if (arquivos.length > MAX_ARQUIVOS) {
+      toast({
+        title: 'Muitos arquivos',
+        description: `Máximo de ${MAX_ARQUIVOS} páginas por importação (recebidos ${arquivos.length}). Anexe em grupos menores.`,
+        variant: 'destructive',
+        duration: 10000,
+      })
+      return
+    }
     try {
-      const conteudo = await lerArquivoTexto(arquivo)
-      if (conteudo.slice(0, 2) === 'PK') {
-        throw new Error(
-          'Este arquivo parece ser uma planilha XLSX: salve-o como HTML e tente de novo.',
-        )
+      const lidos: { conteudo: string; nome: string }[] = []
+      for (const f of arquivos) {
+        const conteudo = await lerArquivoTexto(f)
+        if (conteudo.slice(0, 2) === 'PK') {
+          throw new Error(
+            `"${f.name}" parece ser uma planilha XLSX: salve-o como HTML e tente de novo.`,
+          )
+        }
+        lidos.push({ conteudo, nome: f.name })
       }
-      await onArquivo(conteudo, arquivo.name)
+      await onArquivos(lidos)
     } catch (err) {
       toast({
         title: 'Não foi possível processar o arquivo',
@@ -132,27 +128,29 @@ export function AnexoArquivo({
           onDrop={(e) => {
             e.preventDefault()
             setArrastando(false)
-            const f = e.dataTransfer.files?.[0]
-            if (f) void processar(f)
+            const fs = Array.from(e.dataTransfer.files || [])
+            if (fs.length) void processar(fs)
           }}
         >
           <UploadCloud className="h-8 w-8 text-muted-foreground" aria-hidden />
           <span className="text-sm font-medium">
-            Arraste o arquivo aqui ou clique para escolher
+            Arraste os arquivos aqui ou clique para escolher
           </span>
           <span className="text-xs text-muted-foreground">
-            Aceita apenas .html — a exportação do dbcadastro (XLSX não é aceito)
+            Aceita até {MAX_ARQUIVOS} páginas .html de uma vez — a exportação do dbcadastro (XLSX
+            não é aceito)
           </span>
           <input
             ref={inputRef}
             type="file"
+            multiple
             className="sr-only"
             accept={FORMATOS_ACEITOS}
-            aria-label="Anexar arquivo .html do cadastro exportado do dbcadastro"
+            aria-label={`Anexar até ${MAX_ARQUIVOS} arquivos .html do cadastro exportado do dbcadastro`}
             disabled={ocupado}
             onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) void processar(f)
+              const fs = Array.from(e.target.files || [])
+              if (fs.length) void processar(fs)
               e.target.value = ''
             }}
           />
@@ -186,7 +184,9 @@ export function ResumoImportacaoCard({ resumo }: { resumo: ResumoImportacao }) {
     <Card>
       <CardHeader>
         <CardTitle>Resumo da importação</CardTitle>
-        <CardDescription>{resumo.linhas_lidas} linha(s) lida(s) do arquivo</CardDescription>
+        <CardDescription>
+          {resumo.linhas_lidas} linha(s) lida(s) do conjunto de páginas importado
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
