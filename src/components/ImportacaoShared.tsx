@@ -44,35 +44,21 @@ export async function converterHtmlNoServidor(html: string): Promise<CsvConverti
   }) as Promise<CsvConvertido>
 }
 
-// Envia CSV ou HTML para o servidor importar (update automático).
-export async function importarTextoNoServidor(texto: string, formato: 'csv' | 'html') {
-  const body = formato === 'html' ? { html: texto } : { csv: texto }
+// Envia o HTML para o servidor importar (update automático).
+export async function importarTextoNoServidor(html: string) {
   return pb.send('/backend/v1/importar-servidores', {
     method: 'POST',
-    body,
+    body: { html },
   }) as Promise<ResumoImportacao>
 }
 
-// Fluxo do update automático: converte o HTML e importa, num clique só.
-export async function importarHtmlFluxo(
-  html: string,
-  onEtapa: (msg: string, progresso: number) => void,
-): Promise<{ resumo: ResumoImportacao; convertido: CsvConvertido }> {
-  onEtapa('Importando o cadastro atualizado…', 30)
-  // o servidor já aceita HTML direto na importação: converte e importa no
-  // mesmo request, sem duplicar o trabalho no navegador
-  const resumo = await importarTextoNoServidor(html, 'html')
-  onEtapa('Concluído.', 100)
-  return { resumo, convertido: null as unknown as CsvConvertido }
-}
-
-export const FORMATOS_ACEITOS = '.html,.htm,.csv,.txt'
+export const FORMATOS_ACEITOS = '.html,.htm'
 
 interface Props {
   titulo: string
   descricao: string
   textoBotao: string
-  onArquivo: (conteudo: string, formato: 'csv' | 'html', nome: string) => Promise<void>
+  onArquivo: (conteudo: string, nome: string) => Promise<void>
   progresso: number
   etapa: string
   ocupado: boolean
@@ -95,11 +81,10 @@ export function AnexoArquivo({
     if (ocupado) return
     const nome = arquivo.name.toLowerCase()
     const ehHtml = nome.endsWith('.html') || nome.endsWith('.htm')
-    const ehCsv = nome.endsWith('.csv') || nome.endsWith('.txt')
-    if (!ehHtml && !ehCsv) {
+    if (!ehHtml) {
       toast({
         title: 'Formato não suportado',
-        description: 'Anexe um arquivo .html (exportação do dbcadastro) ou .csv.',
+        description: 'Anexe o arquivo .html exportado do dbcadastro.',
         variant: 'destructive',
         duration: 8000,
       })
@@ -109,10 +94,10 @@ export function AnexoArquivo({
       const conteudo = await lerArquivoTexto(arquivo)
       if (conteudo.slice(0, 2) === 'PK') {
         throw new Error(
-          'Este arquivo parece ser uma planilha XLSX: salve-o como HTML ou CSV e tente de novo.',
+          'Este arquivo parece ser uma planilha XLSX: salve-o como HTML e tente de novo.',
         )
       }
-      await onArquivo(conteudo, ehHtml ? 'html' : 'csv', arquivo.name)
+      await onArquivo(conteudo, arquivo.name)
     } catch (err) {
       toast({
         title: 'Não foi possível processar o arquivo',
@@ -156,14 +141,14 @@ export function AnexoArquivo({
             Arraste o arquivo aqui ou clique para escolher
           </span>
           <span className="text-xs text-muted-foreground">
-            Aceita .html (exportação do dbcadastro) e .csv — XLSX não é aceito
+            Aceita apenas .html — a exportação do dbcadastro (XLSX não é aceito)
           </span>
           <input
             ref={inputRef}
             type="file"
             className="sr-only"
             accept={FORMATOS_ACEITOS}
-            aria-label="Anexar arquivo .html ou .csv do cadastro"
+            aria-label="Anexar arquivo .html do cadastro exportado do dbcadastro"
             disabled={ocupado}
             onChange={(e) => {
               const f = e.target.files?.[0]

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/components/ui/use-toast'
-import { Button } from '@/components/ui/button'
 import {
   AnexoArquivo,
   converterHtmlNoServidor,
@@ -18,6 +17,7 @@ import {
   TableCaption,
 } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Download, FileSpreadsheet } from 'lucide-react'
 
 export default function Conversor() {
@@ -28,15 +28,7 @@ export default function Conversor() {
   const [etapa, setEtapa] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
-  const onArquivo = async (conteudo: string, formato: 'csv' | 'html', nome: string) => {
-    if (formato !== 'html') {
-      toast({
-        title: 'A tela conversor aceita só .html',
-        description: 'O fluxo de CSV direto é o da tela de importação.',
-        duration: 6000,
-      })
-      return
-    }
+  const onArquivo = async (conteudo: string, nome: string) => {
     setConvertido(null)
     setNomeArquivo(nome)
     setOcupado(true)

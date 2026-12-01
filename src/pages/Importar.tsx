@@ -16,17 +16,13 @@ export default function Importar() {
   const [etapa, setEtapa] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
-  const onArquivo = async (conteudo: string, formato: 'csv' | 'html', nome: string) => {
+  const onArquivo = async (html: string, nome: string) => {
     setResumo(null)
     setOcupado(true)
     setProgresso(30)
-    setEtapa(
-      formato === 'html'
-        ? 'Convertendo o HTML para CSV e importando o cadastro…'
-        : 'Importando o cadastro…',
-    )
+    setEtapa('Convertendo o HTML e importando o cadastro do dbcadastro…')
     try {
-      const r = await importarTextoNoServidor(conteudo, formato)
+      const r = await importarTextoNoServidor(html)
       setProgresso(100)
       setEtapa('Concluído.')
       setResumo(r)
@@ -53,15 +49,15 @@ export default function Importar() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Importar cadastro</h1>
         <p className="text-sm text-muted-foreground">
-          Anexe o arquivo exportado do dbcadastro (.html ou .csv). O sistema converte, atualiza o
-          cadastro sozinho e preserva vínculos de conta e senhas — nunca apaga registros.
+          Anexe o arquivo exportado do dbcadastro em .html. O sistema converte, atualiza o cadastro
+          sozinho e preserva vínculos de conta e senhas — nunca apaga registros.
         </p>
       </div>
 
       <AnexoArquivo
-        titulo="Update automático do cadastro"
-        descricao="Um clique: converte o HTML e importa, mostrando o resumo (atualizados, novos, ignorados, erros)."
-        textoBotao="Anexar arquivo e importar"
+        titulo="Update automático do cadastro (arquivo .html do dbcadastro)"
+        descricao="Um clique: converte o HTML e importa, mostrando o resumo (atualizados, novos, ignorados, setores criados, erros)."
+        textoBotao="Anexar .html e importar"
         onArquivo={onArquivo}
         progresso={progresso}
         etapa={etapa}
